@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 const $ = s => document.querySelector(s);
 const view = $('#view');
 const store = {
@@ -283,6 +283,7 @@ function form(old, startKind = 'Call') {
       <div class="row"><input id="phone" type="tel" placeholder="Phone" value="${esc(x.phone)}">${contacts ? '<button id="pick" style="flex:0 0 auto;margin-bottom:8px">Contacts</button>' : ''}</div></div>
     <textarea id="note" rows="3">${esc(x.note)}</textarea>
     ${closedEdit ? '' : `<label id="whenlabel"></label><div class="chips" id="whens"></div><input id="due" class="date" inputmode="numeric" placeholder="DD-MM-YYYY">
+    <label>Quick pick: remind me in</label><div class="chips" id="soon"></div>
     <div id="timebox"><label for="time" id="timelabel"></label><input id="time" type="time" value="${esc(x.time)}">
     <label>Repeat</label><div class="chips" id="every"></div></div>`}
     <div class="chips" id="star"></div>
@@ -312,6 +313,13 @@ function form(old, startKind = 'Call') {
   };
   chips('#types', CALL_TYPES, type, v => type = v);
   chips('#every', ['Once', 'Daily', 'Weekly', 'Monthly'], every, v => every = v);
+  const SOON = { '5 mins': 5, '10 mins': 10, '1 hour': 60, '24 hours': 1440 };
+  chips('#soon', Object.keys(SOON), '', v => {
+    const t = ist(Date.now() + SOON[v] * 60000), d = t.slice(0, 10);
+    when = d === today() ? 'Today' : d === dayPlus(1) ? 'Tomorrow' : 'Pick date';
+    layout();
+    $('#due').value = dmy(d); $('#time').value = t.slice(11, 16);
+  });
   if ($('#due')) $('#due').value = when === 'Pick date' ? dmy(x.due) : '';
   layout(); star();
   const close = () => { sheet.hidden = true; sheet.innerHTML = ''; };
