@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const $ = s => document.querySelector(s);
 const view = $('#view');
 const store = {
@@ -7,10 +7,12 @@ const store = {
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const CALL_TYPES = ['Order', 'Rate', 'Stock', 'Dispatch', 'Billing', 'Other'];
-const TYPES = [...CALL_TYPES, 'Reminder', 'To-do'];
-const kind = x => x.type === 'Reminder' ? 'Reminder' : x.type === 'To-do' || x.type === 'Task' ? 'To-do' : 'Call';
+const TYPES = [...CALL_TYPES, 'Mail', 'Reminder', 'To-do'];
+const KINDS = ['Call', 'Mail', 'Reminder', 'To-do'];
+const kind = x => x.type === 'Mail' ? 'Mail' : x.type === 'Reminder' ? 'Reminder' : x.type === 'To-do' || x.type === 'Task' ? 'To-do' : 'Call';
 const S = { token: store.get('cl_token'), items: store.get('cl_items') || [], queue: store.get('cl_queue') || [],
-  tab: 'home', filter: 'All', kind: 'All', q: '', show: 'All', type: '', from: '', to: '', found: null, busy: false, err: '', install: null };
+  tab: 'home', filter: 'All', kind: 'All', q: '', show: 'All', type: '', from: '', to: '', found: null, busy: false, err: '', install: null,
+  mail: store.get('cl_mail'), draft: null };
 
 /* ---------- helpers ---------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -114,10 +116,12 @@ function card(x) {
   const wa = tel.replace(/\D/g, '').replace(/^0+/, '');
   return `<article class="card item ${cls}" data-id="${esc(x.id)}">
     <div class="line"><strong>${x.priority === 'High' ? '★ ' : ''}${esc(x.name || (kind(x) === 'Call' ? 'No name' : x.note))}</strong><span class="tag">${esc(x.type)}${pending ? '' : ' · ' + esc(x.status)}</span></div>
-    ${x.note && (x.name || kind(x) === 'Call') ? `<p>${esc(x.note)}</p>` : ''}
+    ${x.mailFrom && kind(x) === 'Mail' ? `<div class="muted">✉ ${esc(x.mailFrom)}</div>` : ''}
+    ${x.note && (x.name || kind(x) === 'Call' || kind(x) === 'Mail') ? `<p>${esc(x.note)}</p>` : ''}
     <div class="muted">${pending ? (x.due ? 'Due ' + dmy(x.due) + (x.time ? ' at ' + x.time : '') : 'No date') : x.closed ? 'Closed ' + dmy(x.closed) : ''}${x.repeat ? ' · ' + esc(x.repeat.split('|')[0]) : ''} · Added ${dmy(x.logged)}</div>
     <div class="acts">${pending ? '<button class="main" data-act="done">Done ✓</button><button data-act="tomorrow">Tomorrow</button>' + (x.time && x.due <= today() ? '<button data-act="hour">+1 hour</button>' : '') : '<button data-act="reopen">Reopen</button>'}
       ${tel ? `<a href="tel:${tel}">Call</a><a href="https://wa.me/${wa.length === 10 ? '91' + wa : wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      ${x.mailThread ? `<a href="https://mail.google.com/mail/u/0/#all/${esc(x.mailThread)}" target="_blank" rel="noopener">Open mail</a>` : ''}
       <button data-act="edit">Edit</button></div>
     <details><summary>History</summary>${esc(x.history)}</details></article>`;
 }
@@ -132,7 +136,7 @@ const PAGES = {
     const done = S.items.filter(x => x.status === 'Done' && x.closed.startsWith(t));
     const week = [6, 5, 4, 3, 2, 1, 0].map(n => { const d = dayPlus(-n); return [d, calls.filter(x => x.logged.startsWith(d)).length]; });
     const max = Math.max(1, ...week.map(w => w[1]));
-    const byKind = ['Call', 'Reminder', 'To-do'].map(k => [k, o.filter(x => kind(x) === k).length]);
+    const byKind = KINDS.map(k => [k, o.filter(x => kind(x) === k).length]);
     const top = Math.max(1, ...byKind.map(a => a[1]));
     const tile = (cls, n, label, go) => `<button class="tile ${cls}" data-go="${go}"><b>${n}</b>${label}</button>`;
     return `<form class="row quick" id="quick"><input id="qt" placeholder="Quick to-do for today" autocomplete="off"><button class="main">Add</button></form>
@@ -146,7 +150,7 @@ const PAGES = {
   tasks() {
     const o = open().filter(x => S.kind === 'All' || kind(x) === S.kind);
     const list = S.filter === 'All' ? o : o.filter(x => bucket(x) === S.filter);
-    return `<h2>To do</h2><div class="chips">${['All', 'Call', 'Reminder', 'To-do'].map(k => `<button data-k="${k}" class="${S.kind === k ? 'on' : ''}">${k === 'All' ? 'Everything' : k + 's'}</button>`).join('')}</div>
+    return `<h2>To do</h2><div class="chips">${['All', ...KINDS].map(k => `<button data-k="${k}" class="${S.kind === k ? 'on' : ''}">${k === 'All' ? 'Everything' : k + 's'}</button>`).join('')}</div>
       <div class="chips">${['All', 'Overdue', 'Today', 'Upcoming', 'No date'].map(f => `<button data-f="${f}" class="${S.filter === f ? 'on' : ''}">${f} ${f === 'All' ? o.length : o.filter(x => bucket(x) === f).length}</button>`).join('')}</div>${cards(list, 'Nothing here.')}`;
   },
   records() {
@@ -160,6 +164,7 @@ const PAGES = {
   more() {
     const bad = S.queue.filter(o => o.error);
     return `${bad.length ? `<h2>Not saved in the sheet</h2><div class="card">${bad.map(o => `<p>${esc(o.item.name || o.item.note)}: ${esc(o.error)}</p>`).join('')}<button id="retry">Try again</button></div>` : ''}
+      <h2>Mail</h2><div class="card" id="mailbox"><span class="muted">Loading…</span></div>
       <h2>Change PIN</h2><form class="card" id="pf"><input id="np" type="password" inputmode="numeric" maxlength="6" placeholder="New 6 digit PIN" autocomplete="new-password"><button class="wide">Change PIN</button></form>
       <button class="wide" id="now">Refresh from sheet</button><button class="wide" id="inst">Install app on this phone</button><button class="wide" id="out">Log out</button>
       <p class="muted">Version ${APP_VERSION}. The phone keeps open items and the last 60 days. Everything stays in the sheet.</p>`;
@@ -230,6 +235,7 @@ function draw() {
       try { const r = await api('changePin', { pin: $('#np').value }); S.token = r.token; store.set('cl_token', r.token); el.reset(); toast('PIN changed'); }
       catch (err) { toast(err.message, true); }
     }, 'submit');
+    drawMail();
     on('#retry', () => { S.queue.forEach(o => delete o.error); persist(); draw(); sync(); });
     on('#now', () => sync());
     on('#inst', install);
@@ -244,7 +250,7 @@ view.addEventListener('click', e => {
   const id = b.closest('[data-id]').dataset.id;
   const x = { ...(S.items.find(i => i.id === id) || S.found.items.find(i => i.id === id)) };
   if (b.dataset.act === 'edit') return form(x);
-  if (b.dataset.act === 'done') done(x);
+  if (b.dataset.act === 'done') return x.type === 'Mail' && x.mailThread ? doneMail(x) : done(x);
   if (b.dataset.act === 'hour') {
     const later = ist(Date.now() + 36e5);
     x.due = later.slice(0, 10); x.time = later.slice(11, 16); save(x, 'moved to ' + x.time); toast('Reminds again at ' + x.time);
@@ -269,6 +275,7 @@ function done(x) {
 function form(old, startKind = 'Call') {
   const x = old || { type: startKind === 'Call' ? 'Order' : startKind, name: '', phone: '', note: '', due: today(), time: '', repeat: '', priority: '', status: 'Pending' };
   let what = kind(x), type = what === 'Call' ? x.type : 'Order';
+  const mailItem = what === 'Mail';
   let when = x.status !== 'Pending' ? 'None' : !x.due ? 'None' : x.due === today() ? 'Today' : x.due === dayPlus(1) ? 'Tomorrow' : 'Pick date';
   let every = x.repeat ? x.repeat.split('|')[0] : 'Once', important = x.priority === 'High';
   const closedEdit = old && (old.status === 'Done' || old.status === 'Cancelled');
@@ -282,6 +289,7 @@ function form(old, startKind = 'Call') {
       <input id="name" list="names" placeholder="Name / party" value="${esc(x.name)}" autocomplete="off"><datalist id="names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="row"><input id="phone" type="tel" placeholder="Phone" value="${esc(x.phone)}">${contacts ? '<button id="pick" style="flex:0 0 auto;margin-bottom:8px">Contacts</button>' : ''}</div></div>
     <textarea id="note" rows="3">${esc(x.note)}</textarea>
+    ${mailItem ? `<label for="reply">Note for the reply mail (optional)</label><textarea id="reply" rows="2">${esc(x.reply || '')}</textarea>` : ''}
     ${closedEdit ? '' : `<label id="whenlabel"></label><div class="chips" id="whens"></div><input id="due" class="date" inputmode="numeric" placeholder="DD-MM-YYYY">
     <label>Quick pick: remind me in</label><div class="chips" id="soon"></div>
     <div id="timebox"><label for="time" id="timelabel"></label><input id="time" type="time" value="${esc(x.time)}">
@@ -301,11 +309,12 @@ function form(old, startKind = 'Call') {
   };
   const star = () => chips('#star', ['★ Important'], important ? '★ Important' : '', () => { important = !important; setTimeout(star); });
   const layout = () => {
-    chips('#kinds', ['Call', 'Reminder', 'To-do'], what, v => { what = v; if (what === 'Reminder' && when === 'None') when = 'Today'; layout(); });
-    $('#callbox').hidden = what !== 'Call';
+    chips('#kinds', mailItem ? ['Mail'] : ['Call', 'Reminder', 'To-do'], what, v => { what = v; if (what === 'Reminder' && when === 'None') when = 'Today'; layout(); });
+    $('#callbox').hidden = what !== 'Call' && !mailItem;
+    $('#types').hidden = mailItem;
     $('#note').placeholder = what === 'Call' ? 'What they want (tap the keyboard mic to speak)' : what === 'Reminder' ? 'Remind me to…' : 'What needs to be done';
     if (!closedEdit) {
-      $('#whenlabel').textContent = what === 'Call' ? 'Follow up by' : 'Date';
+      $('#whenlabel').textContent = what === 'Call' || mailItem ? 'Follow up by' : 'Date';
       $('#timelabel').textContent = what === 'Reminder' ? 'Time (your phone alerts you)' : 'Alert time (optional)';
       chips('#whens', what === 'Reminder' ? ['Today', 'Tomorrow', 'Pick date'] : ['Today', 'Tomorrow', 'Pick date', 'None'], when, setWhen);
     }
@@ -332,9 +341,10 @@ function form(old, startKind = 'Call') {
   });
   on('#cancel', () => { const y = { ...old, status: 'Cancelled', closed: now() }; close(); save(y, 'cancelled'); toast('Moved to archive'); });
   on('#ok', () => {
-    const call = what === 'Call';
+    const call = what === 'Call', person = call || mailItem;
     const y = { ...x, type: call ? type : what, priority: important ? 'High' : '',
-      name: call ? $('#name').value.trim() : '', phone: call ? $('#phone').value.trim() : '', note: $('#note').value.trim() };
+      name: person ? $('#name').value.trim() : '', phone: person ? $('#phone').value.trim() : '', note: $('#note').value.trim() };
+    if (mailItem) y.reply = $('#reply').value.trim();
     if (!y.name && !y.phone && !y.note) return toast(call ? 'Type a name, number or note' : 'Type what to do', true);
     if (!closedEdit) {
       if (when === 'None') {
@@ -352,6 +362,80 @@ function form(old, startKind = 'Call') {
     if (!old) { y.id = newId(); y.logged = now(); y.history = ''; }
     close(); save(y, old ? 'edited' : 'added'); toast('Saved');
   });
+}
+
+/* ---------- mail ---------- */
+const mailSet = () => S.mail || { on: true, self: true, watch: [], message: '', noteDefault: true };
+const hasName = n => n && n !== 'No name';
+function replyText(name, message, note, withNote) {
+  return `Hi${hasName(name) ? ' ' + name : ''},\n\n${message.trim()}\n\n${withNote && note.trim() ? 'Note: ' + note.trim() + '\n\n' : ''}Thank you`;
+}
+/** Done on a mail task: write the reply, then send it and close the task. */
+function doneMail(x) {
+  const st = mailSet(), sheet = $('#sheet');
+  sheet.hidden = false;
+  sheet.innerHTML = `<div class="panel" role="dialog" aria-label="Reply and done"><div class="line"><h2>Reply and mark done</h2><button id="close">Close</button></div>
+    <p class="muted">To: ${esc(x.mailFrom)}</p>
+    <label for="rn">Name</label><input id="rn" value="${esc(hasName(x.name) ? x.name : '')}" placeholder="No name: the mail starts with Hi,">
+    <label for="rm">Message</label><textarea id="rm" rows="3">${esc(st.message)}</textarea>
+    <label for="rt">Note (optional)</label><textarea id="rt" rows="2">${esc(x.reply || '')}</textarea>
+    <label class="tick"><input type="checkbox" id="rk" ${st.noteDefault ? 'checked' : ''}> Add the note to the mail</label>
+    <label>The mail will read</label><pre class="card preview" id="rp"></pre>
+    <button class="main wide" id="send">Send reply and mark done</button><button class="wide" id="plain">Mark done without mail</button></div>`;
+  const body = () => replyText($('#rn').value.trim(), $('#rm').value, $('#rt').value, $('#rk').checked);
+  const show = () => { $('#rp').textContent = body(); };
+  on('#rn,#rm,#rt', show, 'input', sheet); on('#rk', show, 'change', sheet); show();
+  const close = () => { sheet.hidden = true; sheet.innerHTML = ''; };
+  const keep = () => { if ($('#rn').value.trim()) x.name = $('#rn').value.trim(); x.reply = $('#rt').value.trim(); };
+  on('#close', close);
+  on('#plain', () => { keep(); close(); done(x); });
+  on('#send', async el => {
+    if (!$('#rm').value.trim()) return toast('Type the message', true);
+    el.disabled = true; el.textContent = 'Sending…';
+    try {
+      const r = await api('reply', { id: x.id, body: body() });
+      keep(); close();
+      x.history = (x.history ? x.history + '\n' : '') + `${dmy(now())} replied to ${r.to}`;
+      done(x);
+    } catch (e) { toast(e.message, true); el.disabled = false; el.textContent = 'Send reply and mark done'; }
+  });
+}
+async function loadMail() {
+  try { S.mail = await api('mailSettings'); store.set('cl_mail', S.mail); } catch (e) {}
+}
+function drawMail() {
+  const box = $('#mailbox');
+  if (!box) return;
+  if (!S.mail) { loadMail().then(() => { if (S.mail) drawMail(); }); return; }
+  const d = S.draft = S.draft || JSON.parse(JSON.stringify(S.mail));
+  box.innerHTML = `<label class="tick"><input type="checkbox" id="mon" ${d.on ? 'checked' : ''}> Turn new mails into tasks (checked every 10 minutes)</label>
+    <label class="tick"><input type="checkbox" id="mself" ${d.self ? 'checked' : ''}> Mails I send to myself become to-dos</label>
+    <label>Mails from these ids</label>${d.watch.map((e, i) => `<div class="line watch"><span>${esc(e)}</span><button data-rm="${i}">Remove</button></div>`).join('') || '<p class="muted">None yet.</p>'}
+    <form class="row" id="madd"><input id="mnew" type="email" placeholder="Add mail id" autocomplete="off"><button style="flex:0 0 auto;margin-bottom:8px">Add</button></form>
+    <label for="mmsg">Reply message (after "Hi name,")</label><textarea id="mmsg" rows="3">${esc(d.message)}</textarea>
+    <label class="tick"><input type="checkbox" id="mnote" ${d.noteDefault ? 'checked' : ''}> Add the task note to replies by default</label>
+    <button class="main wide" id="msave">Save mail settings</button><button class="wide" id="mcheck">Check mail now</button>`;
+  const read = () => { d.on = $('#mon').checked; d.self = $('#mself').checked; d.message = $('#mmsg').value; d.noteDefault = $('#mnote').checked; };
+  on('input,textarea', read, 'change', box); on('#mmsg', read, 'input', box);
+  on('[data-rm]', el => { read(); d.watch.splice(+el.dataset.rm, 1); drawMail(); }, 'click', box);
+  on('#madd', (el, e) => {
+    e.preventDefault(); read();
+    const v = $('#mnew').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return toast('Enter a mail id', true);
+    if (!d.watch.includes(v)) d.watch.push(v);
+    drawMail();
+  }, 'submit', box);
+  on('#msave', async el => {
+    read(); el.disabled = true;
+    try { S.mail = await api('saveMail', { settings: d }); store.set('cl_mail', S.mail); S.draft = null; drawMail(); toast('Mail settings saved'); }
+    catch (e) { toast(e.message, true); el.disabled = false; }
+  }, 'click', box);
+  on('#mcheck', async el => {
+    el.disabled = true; el.textContent = 'Checking…';
+    try { const r = await api('checkMail'); toast(r.added ? `${r.added} new mail ${r.added === 1 ? 'task' : 'tasks'}` : 'No new mails'); await sync(); }
+    catch (e) { toast(e.message, true); }
+    el.disabled = false; el.textContent = 'Check mail now';
+  }, 'click', box);
 }
 
 /* ---------- login and start ---------- */
@@ -375,7 +459,7 @@ function login() {
 }
 function start() {
   shell(true); S.queue.forEach(o => upsert(S.items, o.item));
-  go('home'); badge(); sync();
+  go('home'); badge(); sync(); loadMail();
   const want = new URLSearchParams(location.search).get('new');
   if (want !== null) { history.replaceState(null, '', './'); form(null, { reminder: 'Reminder', todo: 'To-do' }[want] || 'Call'); }
 }
@@ -390,5 +474,6 @@ window.addEventListener('online', sync);
 window.addEventListener('offline', badge);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.token) { sync(); if ($('#sheet').hidden) draw(); } });
 setInterval(() => { if (S.queue.length) sync(); }, 30000);
+setInterval(() => { if (S.token && document.visibilityState === 'visible' && $('#sheet').hidden) sync(); }, 180000);   // new mail tasks
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 S.token ? start() : login();
