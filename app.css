@@ -36,6 +36,7 @@ details{margin-top:6px;font-size:13px;color:#5d6877;white-space:pre-wrap}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 .quick input{margin:0 0 10px}.quick button{flex:0 0 auto;margin-bottom:10px}
 .seg button{flex:1}
+.quickopts{margin-top:-4px}.quickopts button{padding:6px 11px;font-size:14px}.quickopts .sep{width:1px;background:#cbd2dc;margin:0 2px}
 .tick{display:flex;gap:8px;align-items:center;margin:6px 0 10px;color:#1b2430;font-size:14px}.tick input{width:auto;margin:0}
 .watch{align-items:center;background:#f2f4f7;border-radius:10px;padding:4px 4px 4px 10px;margin-bottom:6px}
 .preview{white-space:pre-wrap;font:inherit;margin:0 0 10px}
