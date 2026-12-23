@@ -28,7 +28,9 @@ h2{font-size:16px;margin:16px 0 8px}
 .item.late{border-left-color:#b3261e}.item.today{border-left-color:#e08a00}.item.done{border-left-color:#17803d}
 .item p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .line{display:flex;justify-content:space-between;gap:8px}
-.tag{font-size:12px;background:#eef1f6;border-radius:20px;padding:2px 9px;white-space:nowrap}
+.line strong{overflow-wrap:anywhere;min-width:0}
+a.link{color:#1f5fbf;text-decoration:underline;overflow-wrap:anywhere}
+.tag{flex-shrink:0;align-self:flex-start;font-size:12px;background:#eef1f6;border-radius:20px;padding:2px 9px;white-space:nowrap}
 .acts,.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .chips{margin:0 0 10px}
 .acts a{border:1px solid #cbd2dc;border-radius:10px;padding:9px 13px;text-decoration:none;color:#1f5fbf}

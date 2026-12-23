@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 const $ = s => document.querySelector(s);
 const view = $('#view');
 const store = {
@@ -19,6 +19,16 @@ const S = { token: store.get('cl_token'), items: store.get('cl_items') || [], qu
 /* ---------- helpers ---------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ist = (ms = Date.now()) => new Date(ms + 19800000).toISOString();   // India time
+/** Escapes text and turns web links in it into tappable links (shortened if long). */
+function linkify(text) {
+  return esc(text).replace(/\b(?:https?:\/\/|www\.)[^\s<]+/gi, m => {
+    let url = m, tail = '';
+    while (/[.,;:!?)\]'"]$/.test(url) && !(url.endsWith(')') && url.includes('('))) { tail = url.slice(-1) + tail; url = url.slice(0, -1); }
+    const href = /^www\./i.test(url) ? 'https://' + url : url;
+    const show = url.replace(/^https?:\/\//i, '');
+    return `<a class="link" href="${href}" target="_blank" rel="noopener">${show.length > 45 ? show.slice(0, 42) + '…' : show}</a>${tail}`;
+  });
+}
 const today = () => ist().slice(0, 10);
 const now = () => ist().slice(0, 16).replace('T', ' ');
 const dayPlus = n => ist(Date.now() + n * 864e5).slice(0, 10);
@@ -117,15 +127,15 @@ function card(x) {
   const tel = x.phone.replace(/[^0-9+]/g, '');
   const wa = tel.replace(/\D/g, '').replace(/^0+/, '');
   return `<article class="card item ${cls}" data-id="${esc(x.id)}">
-    <div class="line"><strong>${x.priority === 'High' ? '★ ' : ''}${esc(x.name || (kind(x) === 'Call' ? 'No name' : x.note))}</strong><span class="tag">${esc(x.type)}${pending ? '' : ' · ' + esc(x.status)}</span></div>
+    <div class="line"><strong>${x.priority === 'High' ? '★ ' : ''}${linkify(x.name || (kind(x) === 'Call' ? 'No name' : x.note))}</strong><span class="tag">${esc(x.type)}${pending ? '' : ' · ' + esc(x.status)}</span></div>
     ${x.mailFrom && kind(x) === 'Mail' ? `<div class="muted">✉ ${esc(x.mailFrom)}</div>` : ''}
-    ${x.note && (x.name || kind(x) === 'Call' || kind(x) === 'Mail') ? `<p>${esc(x.note)}</p>` : ''}
+    ${x.note && (x.name || kind(x) === 'Call' || kind(x) === 'Mail') ? `<p>${linkify(x.note)}</p>` : ''}
     <div class="muted">${pending ? (x.due ? 'Due ' + dmy(x.due) + (x.time ? ' at ' + x.time : '') : 'No date') : x.closed ? 'Closed ' + dmy(x.closed) : ''}${x.repeat ? ' · ' + esc(x.repeat.split('|')[0]) : ''} · Added ${dmy(x.logged)}</div>
     <div class="acts">${pending ? '<button class="main" data-act="done">Done ✓</button>' + (x.type === 'Mail' && x.mailThread ? '<button data-act="reply">Reply</button>' : '') + '<button data-act="tomorrow">Tomorrow</button>' + (x.time && x.due <= today() ? '<button data-act="hour">+1 hour</button>' : '') : '<button data-act="reopen">Reopen</button>'}
       ${tel ? `<a href="tel:${tel}">Call</a><a href="https://wa.me/${wa.length === 10 ? '91' + wa : wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${x.mailThread ? `<a href="https://mail.google.com/mail/u/0/#all/${esc(x.mailThread)}" target="_blank" rel="noopener">Open mail</a>` : ''}
       <button data-act="edit">Edit</button></div>
-    <details><summary>History</summary>${esc(x.history)}</details></article>`;
+    <details><summary>History</summary>${linkify(x.history)}</details></article>`;
 }
 const cards = (list, none) => list.length ? list.map(card).join('') : `<div class="card muted">${none}</div>`;
 
